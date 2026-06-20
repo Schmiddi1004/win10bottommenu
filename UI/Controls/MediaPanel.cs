@@ -15,6 +15,8 @@ public sealed class MediaPanel : RoundedCard
     private readonly Button _playPauseButton;
     private readonly Button _nextButton;
     private CancellationTokenSource? _settledRefreshCancellation;
+    private bool? _expectedPlayingState;
+    private DateTime _expectedPlayingStateExpiresUtc;
     private bool _commandRunning;
 
     public MediaPanel(IMediaService mediaService, IAppLogger logger)
@@ -52,7 +54,8 @@ public sealed class MediaPanel : RoundedCard
         _playPauseButton = CreateMediaButton(FluentGlyph.Play, "Wiedergabe starten oder pausieren");
         _nextButton = CreateMediaButton(FluentGlyph.Next, "Nächster Titel");
         _previousButton.Click += async (_, _) => await RunCommandAsync(_mediaService.PreviousAsync);
-        _playPauseButton.Click += async (_, _) => await RunCommandAsync(_mediaService.TogglePlayPauseAsync);
+        _playPauseButton.Click += async (_, _) =>
+            await RunCommandAsync(_mediaService.TogglePlayPauseAsync, togglePlaybackState: true);
         _nextButton.Click += async (_, _) => await RunCommandAsync(_mediaService.NextAsync);
 
         var controls = new FlowLayoutPanel
@@ -98,6 +101,13 @@ public sealed class MediaPanel : RoundedCard
 
     public void RefreshState() => _ = RefreshStateAsync();
 
+    internal bool TryTogglePlayPause()
+    {
+        if (_commandRunning) return false;
+        _ = RunCommandAsync(_mediaService.TogglePlayPauseAsync, togglePlaybackState: true);
+        return true;
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -122,17 +132,25 @@ public sealed class MediaPanel : RoundedCard
         }
     }
 
-    private async Task RunCommandAsync(Func<Task<bool>> command)
+    private async Task RunCommandAsync(Func<Task<bool>> command, bool togglePlaybackState = false)
     {
         if (_commandRunning) return;
+        var expectedPlayingState = togglePlaybackState ? !_playPauseButton.Text.Equals(FluentGlyph.Pause, StringComparison.Ordinal) : (bool?)null;
         _commandRunning = true;
         SetButtonsEnabled(false);
         try
         {
-            if (!await command())
+            var succeeded = await command();
+            if (!succeeded)
             {
                 _logger.LogError("Der Medienbefehl wurde vom Player nicht ausgeführt.",
                     new InvalidOperationException("Die aktive Mediensitzung hat den Befehl abgelehnt."));
+            }
+
+            if (succeeded && expectedPlayingState.HasValue)
+            {
+                _expectedPlayingState = expectedPlayingState.Value;
+                _expectedPlayingStateExpiresUtc = DateTime.UtcNow.AddSeconds(2);
             }
             ApplyState(await _mediaService.GetStateAsync());
             QueueSettledRefresh();
@@ -190,6 +208,18 @@ public sealed class MediaPanel : RoundedCard
     private void ApplyState(MediaState state)
     {
         if (IsDisposed) return;
+        if (_expectedPlayingState.HasValue)
+        {
+            if (state.IsPlaying == _expectedPlayingState.Value ||
+                DateTime.UtcNow >= _expectedPlayingStateExpiresUtc)
+            {
+                _expectedPlayingState = null;
+            }
+            else
+            {
+                state = state with { IsPlaying = _expectedPlayingState.Value };
+            }
+        }
         _title.Text = state.Title;
         _artist.Text = state.Artist;
         _source.Text = state.IsAvailable ? state.Source : string.Empty;

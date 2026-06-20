@@ -13,9 +13,18 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
     private static partial IntPtr SendMessage(IntPtr hwnd, uint message, IntPtr wParam, ref NativeRect lParam);
 
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint virtualKey);
+
+    [LibraryImport("user32.dll", EntryPoint = "UnregisterHotKey", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool UnregisterHotKeyNative(IntPtr hwnd, int id);
+
     private const int DwmwaWindowCornerPreference = 33;
     private const int DwmwcpRound = 2;
     private const uint TbmGetChannelRect = 0x0400 + 26;
+    private const uint ModNoRepeat = 0x4000;
 
     internal static bool TryEnableRoundedCorners(IntPtr windowHandle)
     {
@@ -46,6 +55,12 @@ internal static partial class NativeMethods
             nativeBounds.Bottom);
         return bounds.Width > 0;
     }
+
+    internal static bool TryRegisterHotKey(IntPtr windowHandle, int id, Keys key) =>
+        RegisterHotKey(windowHandle, id, ModNoRepeat, (uint)key);
+
+    internal static void UnregisterHotKey(IntPtr windowHandle, int id) =>
+        _ = UnregisterHotKeyNative(windowHandle, id);
 
     private struct NativeRect
     {

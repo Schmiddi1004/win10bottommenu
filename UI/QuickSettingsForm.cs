@@ -6,12 +6,17 @@ namespace Win10BottomMenu.UI;
 
 public sealed class QuickSettingsForm : Form
 {
+    private const int WmHotKey = 0x0312;
+    private const int PlayPauseHotKeyId = 1;
+
     private readonly AudioPanel _audioPanel;
     private readonly NetworkPanel _networkPanel;
     private readonly MediaPanel _mediaPanel;
     private readonly Button _menuButton;
+    private readonly KeyboardFocusTarget _keyboardFocusTarget;
     private readonly SystemActionsMenu _actionsMenu;
     private bool _actionsMenuOpen;
+    private bool _playPauseHotKeyRegistered;
 
     public event EventHandler? ExitRequested;
 
@@ -32,7 +37,6 @@ public sealed class QuickSettingsForm : Form
         ClientSize = new Size(460, 554);
         BackColor = Theme.Background;
         Font = Theme.CreateFont(9);
-
         _audioPanel = new AudioPanel(audioService, logger) { Dock = DockStyle.Fill };
         _networkPanel = new NetworkPanel(networkService) { Dock = DockStyle.Fill };
         _mediaPanel = new MediaPanel(mediaService, logger) { Dock = DockStyle.Fill };
@@ -42,9 +46,11 @@ public sealed class QuickSettingsForm : Form
 
         _menuButton = Theme.IconButton(FluentGlyph.More, "Weitere Aktionen");
         _menuButton.Dock = DockStyle.Right;
+        _menuButton.TabStop = false;
         _menuButton.Click += (_, _) => ShowActionsMenu();
 
         var header = CreateHeader();
+        _keyboardFocusTarget = new KeyboardFocusTarget();
 
         var layout = new TableLayoutPanel
         {
@@ -68,6 +74,9 @@ public sealed class QuickSettingsForm : Form
         layout.Controls.Add(_mediaPanel, 0, 3);
         layout.Controls.Add(_networkPanel, 0, 5);
         Controls.Add(layout);
+        Controls.Add(_keyboardFocusTarget);
+        _keyboardFocusTarget.BringToFront();
+        RegisterMouseFocusReset(layout);
 
         Deactivate += (_, _) => BeginInvoke(() =>
         {
@@ -80,14 +89,46 @@ public sealed class QuickSettingsForm : Form
         KeyPreview = true;
         KeyDown += (_, args) =>
         {
-            if (args.KeyCode == Keys.Escape) Hide();
+            if (args.KeyCode == Keys.Escape)
+            {
+                Hide();
+                return;
+            }
+
         };
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WmHotKey && m.WParam.ToInt32() == PlayPauseHotKeyId)
+        {
+            _mediaPanel.TryTogglePlayPause();
+            return;
+        }
+
+        base.WndProc(ref m);
     }
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
         _ = NativeMethods.TryEnableRoundedCorners(Handle);
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+
+        if (Visible && IsHandleCreated && !_playPauseHotKeyRegistered)
+        {
+            _playPauseHotKeyRegistered = NativeMethods.TryRegisterHotKey(
+                Handle, PlayPauseHotKeyId, Keys.Space);
+        }
+        else if (!Visible && IsHandleCreated && _playPauseHotKeyRegistered)
+        {
+            NativeMethods.UnregisterHotKey(Handle, PlayPauseHotKeyId);
+            _playPauseHotKeyRegistered = false;
+        }
     }
 
     public void ShowNear(Point anchor)
@@ -104,11 +145,21 @@ public sealed class QuickSettingsForm : Form
 
         Show();
         Activate();
+        ActiveControl = _keyboardFocusTarget;
+        _keyboardFocusTarget.Focus();
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _actionsMenu.Dispose();
+        if (disposing)
+        {
+            if (IsHandleCreated && _playPauseHotKeyRegistered)
+            {
+                NativeMethods.UnregisterHotKey(Handle, PlayPauseHotKeyId);
+                _playPauseHotKeyRegistered = false;
+            }
+            _actionsMenu.Dispose();
+        }
         base.Dispose(disposing);
     }
 
@@ -154,7 +205,49 @@ public sealed class QuickSettingsForm : Form
         _actionsMenuOpen = false;
         BeginInvoke(() =>
         {
-            if (Visible && !ContainsFocus) Hide();
+            if (Visible && !ContainsFocus)
+            {
+                Hide();
+                return;
+            }
+            ClearChildFocus();
         });
     }
+
+    private void RegisterMouseFocusReset(Control parent)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            if (child is Button or DirectTrackBar)
+            {
+                child.MouseUp += (_, _) => BeginInvoke(ClearChildFocus);
+            }
+            else if (child is ComboBox comboBox)
+            {
+                comboBox.DropDownClosed += (_, _) => BeginInvoke(ClearChildFocus);
+            }
+
+            if (child.HasChildren) RegisterMouseFocusReset(child);
+        }
+    }
+
+    private void ClearChildFocus()
+    {
+        if (IsDisposed || Disposing || !Visible) return;
+        ActiveControl = _keyboardFocusTarget;
+        _keyboardFocusTarget.Focus();
+    }
+
+    private sealed class KeyboardFocusTarget : Control
+    {
+        internal KeyboardFocusTarget()
+        {
+            SetStyle(ControlStyles.Selectable, true);
+            TabStop = false;
+            Size = new Size(1, 1);
+            Location = Point.Empty;
+            AccessibleRole = AccessibleRole.None;
+        }
+    }
+
 }

@@ -36,6 +36,7 @@ internal static class Theme
         BackColor = ButtonColor,
         ForeColor = Text,
         Cursor = Cursors.Hand,
+        TabStop = false,
         Font = CreateFont(9),
         UseVisualStyleBackColor = false,
         FlatAppearance = { BorderSize = 0, MouseOverBackColor = ButtonHover, MouseDownBackColor = ButtonPressed }
@@ -51,6 +52,7 @@ internal static class Theme
         BackColor = Color.Transparent,
         ForeColor = Text,
         Cursor = Cursors.Hand,
+        TabStop = false,
         Font = CreateIconFont(13),
         UseVisualStyleBackColor = false,
         FlatAppearance = { BorderSize = 0, MouseOverBackColor = ButtonHover, MouseDownBackColor = ButtonPressed }

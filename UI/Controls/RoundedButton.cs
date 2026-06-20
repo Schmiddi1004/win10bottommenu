@@ -4,6 +4,12 @@ namespace Win10BottomMenu.UI.Controls;
 
 internal sealed class RoundedButton : Button
 {
+    internal RoundedButton()
+    {
+        SetStyle(ControlStyles.Selectable, false);
+        TabStop = false;
+    }
+
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
